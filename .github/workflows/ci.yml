@@ -1,0 +1,51 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format check
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: elms
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      PGPASSWORD: postgres
+      PSQL: psql -h localhost -U postgres -d elms -v ON_ERROR_STOP=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Terapkan migrasi
+        run: $PSQL -f db/migrations/000001_init_schema.up.sql
+      - name: Seed dan data demo
+        run: |
+          $PSQL -f db/seeds/seed.sql
+          $PSQL -f db/seeds/demo_data.sql
+      - name: Uji constraint database
+        run: |
+          $PSQL -f db/tests/constraints_test.sql 2>&1 | tee out.txt
+          ! grep -q "FAIL" out.txt
+          grep -c "PASS" out.txt
+      - name: Uji down lalu up ulang
+        run: |
+          $PSQL -f db/migrations/000001_init_schema.down.sql
+          $PSQL -f db/migrations/000001_init_schema.up.sql

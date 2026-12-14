@@ -1,0 +1,18 @@
+# secrets & lokal
+.env
+*.pem
+*.key
+
+# build
+/bin/
+/tmp/
+*.exe
+*.test
+*.out
+coverage.*
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

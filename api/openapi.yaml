@@ -1,0 +1,5438 @@
+openapi: 3.0.3
+info:
+  title: ELMS API
+  version: 1.0.0
+  description: 'API Enterprise Library Management System (simulasi). Konvensi: JSON, error RFC 7807 (application/problem+json)
+    dengan kolom code, waktu ISO-8601 UTC, uang integer Rupiah. Kode error domain: VALIDATION_FAILED, UNAUTHENTICATED,
+    FORBIDDEN, NOT_FOUND, RATE_LIMITED, ACCOUNT_LOCKED, IDEMPOTENCY_CONFLICT, MEMBER_INACTIVE, MEMBER_EXPIRED, MEMBER_HAS_OVERDUE,
+    MEMBER_HAS_FINES, LOAN_LIMIT_REACHED, COPY_NOT_AVAILABLE, COPY_ON_HOLD, NO_ACTIVE_LOAN, INVALID_STATE_TRANSITION,
+    RENEWAL_NOT_ALLOWED, RESERVATION_NOT_ALLOWED, RESERVATION_LIMIT, DUPLICATE_IDENTITY, DUPLICATE_ISBN, DUPLICATE_RESOURCE,
+    GUARDIAN_CONSENT_REQUIRED, APPROVAL_ORDER_VIOLATION, INVALID_REQUEST_STATE, FINE_OVERPAYMENT. Mutasi memerlukan
+    header X-CSRF-Token (dari /auth/me atau /auth/login).'
+servers:
+- url: /api/v1
+  description: Versi 1
+tags:
+- name: Auth
+- name: Users
+- name: Organization
+- name: Settings
+- name: Members
+- name: Catalog
+- name: Master data
+- name: Inventory
+- name: Circulation
+- name: Reservations
+- name: Fines
+- name: Procurement
+- name: Reports
+- name: Admin
+- name: Ops
+paths:
+  /auth/login:
+    post:
+      operationId: login
+      summary: Login staf atau anggota
+      tags:
+      - Auth
+      description: Membuat sesi server-side (cookie HttpOnly elms_session). Akun terkunci 15 menit setelah 5 gagal
+        (BRS-022).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Logout
+      tags:
+      - Auth
+      security:
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission: authenticated
+  /auth/me:
+    get:
+      operationId: getMe
+      summary: Profil, permission, dan token CSRF sesi aktif
+      tags:
+      - Auth
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission: authenticated
+  /auth/password/forgot:
+    post:
+      operationId: forgotPassword
+      summary: Minta tautan reset password
+      tags:
+      - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotRequest'
+      responses:
+        '202':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/password/reset:
+    post:
+      operationId: resetPassword
+      summary: Reset password dengan token
+      tags:
+      - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetRequest'
+      responses:
+        '204':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /auth/register:
+    post:
+      operationId: registerMember
+      summary: Pendaftaran anggota mandiri (status pending)
+      tags:
+      - Members
+      description: Menghasilkan anggota berstatus pending hingga diverifikasi pustakawan (FR-019, FR-021, FR-023).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /users:
+    get:
+      operationId: listUsers
+      summary: Daftar akun
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createUser
+      summary: Buat akun staf
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /users/{id}:
+    get:
+      operationId: getUser
+      summary: Detail akun
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateUser
+      summary: Ubah / nonaktifkan akun
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{id}/roles:
+    put:
+      operationId: setUserRoles
+      summary: Atur role akun
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRoles'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{id}/branches:
+    put:
+      operationId: setUserBranches
+      summary: Atur penempatan titik layanan
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserBranches'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /roles:
+    get:
+      operationId: listRoles
+      summary: Daftar role dan permission
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Role'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /roles/{id}/permissions:
+    put:
+      operationId: setRolePermissions
+      summary: Atur permission role
+      tags:
+      - Users
+      security:
+      - cookieAuth: []
+      x-permission: user.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolePermissions'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /branches:
+    get:
+      operationId: listBranches
+      summary: Daftar titik layanan
+      tags:
+      - Organization
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Branch'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createBranch
+      summary: Tambah titik layanan
+      tags:
+      - Organization
+      security:
+      - cookieAuth: []
+      x-permission: branch.manage
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /branches/{id}:
+    get:
+      operationId: getBranch
+      summary: Detail titik layanan
+      tags:
+      - Organization
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateBranch
+      summary: Ubah titik layanan
+      tags:
+      - Organization
+      security:
+      - cookieAuth: []
+      x-permission: branch.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchInput'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /settings:
+    get:
+      operationId: listSettings
+      summary: Daftar pengaturan sistem
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Setting'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings/{key}:
+    put:
+      operationId: updateSetting
+      summary: Ubah pengaturan (tercatat di audit log)
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingInput'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Setting'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /holidays:
+    get:
+      operationId: listHolidays
+      summary: Daftar hari libur perpustakaan
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Holiday'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createHoliday
+      summary: Tambah hari libur
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HolidayInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Holiday'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /holidays/{id}:
+    delete:
+      operationId: deleteHoliday
+      summary: Hapus hari libur
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /membership-types:
+    get:
+      operationId: listMembershipTypes
+      summary: Daftar tipe anggota dan kebijakan pinjam
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MembershipType'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /membership-types/{id}:
+    patch:
+      operationId: updateMembershipType
+      summary: Ubah kebijakan tipe anggota
+      tags:
+      - Settings
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MembershipTypePatch'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipType'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members:
+    get:
+      operationId: listMembers
+      summary: Cari / daftar anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Member'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createMember
+      summary: Daftarkan anggota di meja layanan
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /members/{id}:
+    get:
+      operationId: getMember
+      summary: Detail anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateMember
+      summary: Ubah data anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberPatch'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/verify:
+    post:
+      operationId: verifyMember
+      summary: Verifikasi identitas dan aktifkan anggota
+      tags:
+      - Members
+      description: Menetapkan tipe anggota, nomor anggota terpusat, masa berlaku 12 bulan (BRS-013..015).
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberVerify'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/guardian-consent:
+    post:
+      operationId: addGuardianConsent
+      summary: Catat persetujuan orang tua/wali (usia < 17)
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardianConsentInput'
+      responses:
+        '201':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/suspend:
+    post:
+      operationId: suspendMember
+      summary: Tangguhkan anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuspendRequest'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/renew:
+    post:
+      operationId: renewMembership
+      summary: Perpanjang masa berlaku keanggotaan
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: member.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/loans:
+    get:
+      operationId: listMemberLoans
+      summary: Riwayat peminjaman anggota
+      tags:
+      - Members
+      description: Anggota hanya dapat melihat miliknya (permission self.read).
+      security:
+      - cookieAuth: []
+      x-permission: loan.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Loan'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/fines:
+    get:
+      operationId: listMemberFines
+      summary: Denda anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: fine.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Fine'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /members/{id}/reservations:
+    get:
+      operationId: listMemberReservations
+      summary: Reservasi anggota
+      tags:
+      - Members
+      security:
+      - cookieAuth: []
+      x-permission: reservation.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reservation'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /catalog/search:
+    get:
+      operationId: searchCatalog
+      summary: Cari koleksi (publik)
+      tags:
+      - Catalog
+      description: PostgreSQL full-text + pg_trgm (toleransi salah ketik). Target p95 < 3 detik (NFR-01).
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 2
+      - name: field
+        in: query
+        schema:
+          type: string
+          enum:
+          - all
+          - title
+          - author
+          - subject
+          - isbn
+          - ddc
+      - name: branch_id
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: available_only
+        in: query
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SearchHit'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /records/{id}:
+    get:
+      operationId: getRecord
+      summary: Detail judul beserta ketersediaan per titik (publik)
+      tags:
+      - Catalog
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateRecord
+      summary: Ubah rekaman bibliografi
+      tags:
+      - Catalog
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPatch'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteRecord
+      summary: Hapus (soft delete) rekaman
+      tags:
+      - Catalog
+      description: Ditolak bila masih memiliki eksemplar aktif.
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /records:
+    post:
+      operationId: createRecord
+      summary: Tambah rekaman bibliografi
+      tags:
+      - Catalog
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /authors:
+    get:
+      operationId: listAuthors
+      summary: Daftar author
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Author'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createAuthor
+      summary: Tambah author
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Author'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /publishers:
+    get:
+      operationId: listPublishers
+      summary: Daftar publisher
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Publisher'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createPublisher
+      summary: Tambah publisher
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Publisher'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /subjects:
+    get:
+      operationId: listSubjects
+      summary: Daftar subject
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Subject'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSubject
+      summary: Tambah subject
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubjectInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subject'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /categories:
+    get:
+      operationId: listCategorys
+      summary: Daftar category
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createCategory
+      summary: Tambah category
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /classifications:
+    get:
+      operationId: listClassifications
+      summary: Daftar klasifikasi DDC
+      tags:
+      - Master data
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Classification'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /copies:
+    get:
+      operationId: listCopies
+      summary: Daftar eksemplar
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: record_id
+        in: query
+        schema:
+          type: string
+      - name: branch_id
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      - name: q
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Copy'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createCopies
+      summary: Tambah eksemplar (batch, barcode otomatis)
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopyBatchInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Copy'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /copies/by-barcode/{barcode}:
+    get:
+      operationId: getCopyByBarcode
+      summary: Cari eksemplar dari barcode
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: catalog.read
+      parameters:
+      - name: barcode
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/in-transit:
+    get:
+      operationId: listInTransit
+      summary: Eksemplar dalam pengiriman antar-titik
+      tags:
+      - Inventory
+      description: Menandai yang melewati batas 3 hari kerja (FR-034).
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Copy'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /copies/{id}:
+    get:
+      operationId: getCopy
+      summary: Detail eksemplar
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateCopy
+      summary: Ubah data eksemplar
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopyPatch'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/{id}/history:
+    get:
+      operationId: getCopyHistory
+      summary: Riwayat status eksemplar
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CopyHistory'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/{id}/status:
+    post:
+      operationId: changeCopyStatus
+      summary: Ubah status (rusak, hilang, kembali tersedia)
+      tags:
+      - Inventory
+      description: Transisi divalidasi state machine (FSD bagian 7); transisi tidak sah menghasilkan INVALID_STATE_TRANSITION.
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CopyStatusChange'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/{id}/transfer:
+    post:
+      operationId: transferCopy
+      summary: Mutasi eksemplar ke titik lain
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/{id}/arrive:
+    post:
+      operationId: confirmArrival
+      summary: Konfirmasi eksemplar tiba di titik asal
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /copies/{id}/withdraw:
+    post:
+      operationId: withdrawCopy
+      summary: Tarik eksemplar dari koleksi
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawRequest'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Copy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /stock-opname/sessions:
+    post:
+      operationId: startOpname
+      summary: Mulai sesi stock opname
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpnameStart'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpnameSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /stock-opname/sessions/{id}/scans:
+    post:
+      operationId: scanOpname
+      summary: Kirim hasil scan barcode
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpnameScan'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpnameSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /stock-opname/sessions/{id}/close:
+    post:
+      operationId: closeOpname
+      summary: Tutup sesi dan hitung selisih
+      tags:
+      - Inventory
+      security:
+      - cookieAuth: []
+      x-permission: copy.write
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpnameResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /loans:
+    post:
+      operationId: borrow
+      summary: Proses peminjaman (atomik)
+      tags:
+      - Circulation
+      description: 'Satu transaksi, 1-10 eksemplar. Semua-atau-tidak-sama-sekali: bila satu barcode ditolak, seluruh
+        transaksi dibatalkan dan errors[] menyebut barcode dan kode alasan. Validasi: BRS-001, 002, 006, 007, 011.
+        Eksemplar dikunci (SELECT FOR UPDATE) dan dijamin unik oleh uq_active_loan_per_copy.'
+      security:
+      - cookieAuth: []
+      x-permission: loan.process
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BorrowRequest'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BorrowResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    get:
+      operationId: listLoans
+      summary: Daftar pinjaman
+      tags:
+      - Circulation
+      security:
+      - cookieAuth: []
+      x-permission: loan.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: member_no
+        in: query
+        schema:
+          type: string
+      - name: branch_id
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      - name: overdue_only
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Loan'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /loans/{id}/renew:
+    post:
+      operationId: renewLoan
+      summary: Perpanjang pinjaman
+      tags:
+      - Circulation
+      description: Ditolak bila batas perpanjangan tercapai, terlambat, atau ada reservasi antre (BRS-016).
+      security:
+      - cookieAuth: []
+      x-permission: loan.process
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /returns:
+    post:
+      operationId: returnCopy
+      summary: Proses pengembalian (titik layanan mana pun)
+      tags:
+      - Circulation
+      description: Menghitung denda, menutup pinjaman, memperbarui status (tersedia / dalam pengiriman / direservasi)
+        dan memicu notifikasi reservasi (BRS-005, 008..011, 019).
+      security:
+      - cookieAuth: []
+      x-permission: loan.process
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnRequest'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /reservations:
+    get:
+      operationId: listReservations
+      summary: Daftar reservasi (staf)
+      tags:
+      - Reservations
+      security:
+      - cookieAuth: []
+      x-permission: reservation.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: record_id
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      - name: branch_id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reservation'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createReservation
+      summary: Buat reservasi (anggota)
+      tags:
+      - Reservations
+      description: 'BRS-017: hanya bila semua eksemplar judul tidak tersedia, maksimal 2 reservasi aktif.'
+      security:
+      - cookieAuth: []
+      x-permission: self.read
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /reservations/{id}:
+    delete:
+      operationId: cancelReservation
+      summary: Batalkan reservasi
+      tags:
+      - Reservations
+      description: Anggota hanya dapat membatalkan miliknya; staf dengan reservation.manage dapat membatalkan siapa
+        pun.
+      security:
+      - cookieAuth: []
+      x-permission: self.read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fines:
+    get:
+      operationId: listFines
+      summary: Daftar denda
+      tags:
+      - Fines
+      security:
+      - cookieAuth: []
+      x-permission: fine.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: member_no
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Fine'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /fines/{id}:
+    get:
+      operationId: getFine
+      summary: Detail denda
+      tags:
+      - Fines
+      security:
+      - cookieAuth: []
+      x-permission: fine.read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fines/{id}/payments:
+    post:
+      operationId: recordPayment
+      summary: Catat pembayaran tunai
+      tags:
+      - Fines
+      security:
+      - cookieAuth: []
+      x-permission: fine.record
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fines/{id}/waivers:
+    post:
+      operationId: waiveFine
+      summary: Bebaskan / ringankan denda (Library Manager)
+      tags:
+      - Fines
+      description: BRS-020; alasan wajib dan tercatat di audit log.
+      security:
+      - cookieAuth: []
+      x-permission: fine.waive
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaiverInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      summary: Daftar supplier
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Supplier'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplier
+      summary: Tambah supplier
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /suppliers/{id}:
+    get:
+      operationId: getSupplier
+      summary: Detail supplier
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateSupplier
+      summary: Ubah supplier
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierInput'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplier'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /budgets:
+    get:
+      operationId: listBudgets
+      summary: Pagu dan realisasi anggaran per titik
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.read
+      parameters:
+      - name: fiscal_year
+        in: query
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Budget'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/requests:
+    get:
+      operationId: listProcurement
+      summary: Daftar usulan pengadaan
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: status
+        in: query
+        schema:
+          type: string
+      - name: branch_id
+        in: query
+        schema:
+          type: string
+      - name: awaiting_me
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProcurementRequest'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createProcurement
+      summary: Buat usulan (draft)
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.create
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcurementInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /procurement/requests/{id}:
+    get:
+      operationId: getProcurement
+      summary: Detail usulan, item, dan histori approval
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateProcurement
+      summary: Ubah usulan (draft atau ditolak)
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.create
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcurementInput'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /procurement/requests/{id}/submit:
+    post:
+      operationId: submitProcurement
+      summary: Ajukan usulan
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.create
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /procurement/requests/{id}/approve:
+    post:
+      operationId: approveProcurement
+      summary: Setujui pada tahap saat ini
+      tags:
+      - Procurement
+      description: 'Izin sebenarnya bergantung tahap: procurement.review_branch (manajer cabang), procurement.approve_director,
+        procurement.approve_finance (bila total >= ambang). Urutan dipaksa server (BRS-012); pelanggaran menghasilkan
+        APPROVAL_ORDER_VIOLATION.'
+      security:
+      - cookieAuth: []
+      x-permission: procurement.review_branch
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecision'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-permission-stages: &id001
+        branch_manager: procurement.review_branch
+        library_director: procurement.approve_director
+        finance_director: procurement.approve_finance
+  /procurement/requests/{id}/reject:
+    post:
+      operationId: rejectProcurement
+      summary: Tolak dengan alasan
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.review_branch
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectDecision'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      x-permission-stages: *id001
+  /procurement/requests/{id}/resubmit:
+    post:
+      operationId: resubmitProcurement
+      summary: Ajukan ulang setelah revisi (mulai dari tahap pertama)
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.create
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /procurement/requests/{id}/cancel:
+    post:
+      operationId: cancelProcurement
+      summary: Batalkan usulan
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: procurement.create
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /procurement/requests/{id}/purchase-order:
+    post:
+      operationId: createPurchaseOrder
+      summary: Terbitkan PO dari usulan yang disetujui
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /purchase-orders:
+    get:
+      operationId: listPurchaseOrders
+      summary: Daftar PO
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PurchaseOrder'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /purchase-orders/{id}:
+    get:
+      operationId: getPurchaseOrder
+      summary: Detail PO
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /purchase-orders/{id}/pdf:
+    get:
+      operationId: getPurchaseOrderPdf
+      summary: Unduh PO (PDF)
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /purchase-orders/{id}/send:
+    post:
+      operationId: sendPurchaseOrder
+      summary: Kirim PO ke supplier via email
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /purchase-orders/{id}/receipts:
+    post:
+      operationId: receiveGoods
+      summary: Catat penerimaan barang (sebagian atau penuh)
+      tags:
+      - Procurement
+      security:
+      - cookieAuth: []
+      x-permission: po.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptInput'
+      responses:
+        '201':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard:
+    get:
+      operationId: getDashboard
+      summary: Ringkasan dashboard
+      tags:
+      - Reports
+      security:
+      - cookieAuth: []
+      x-permission: dashboard.read
+      parameters:
+      - &id002
+        name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - &id003
+        name: to
+        in: query
+        schema:
+          type: string
+          format: date
+      - &id004
+        name: branch_id
+        in: query
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission-alt:
+      - dashboard.read
+  /reports/loans:
+    get:
+      operationId: reportLoans
+      summary: Laporan peminjaman dan pengembalian
+      tags:
+      - Reports
+      description: Cakupan cabang dibatasi untuk role dengan report.read_branch. format=csv|pdf mengembalikan berkas.
+      security:
+      - cookieAuth: []
+      x-permission: report.read
+      parameters:
+      - &id005
+        name: format
+        in: query
+        schema:
+          type: string
+          enum:
+          - json
+          - csv
+          - pdf
+          default: json
+      - *id002
+      - *id003
+      - *id004
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission-alt:
+      - report.read_branch
+  /reports/overdue-fines:
+    get:
+      operationId: reportOverdueFines
+      summary: Laporan keterlambatan dan denda
+      tags:
+      - Reports
+      description: Cakupan cabang dibatasi untuk role dengan report.read_branch. format=csv|pdf mengembalikan berkas.
+      security:
+      - cookieAuth: []
+      x-permission: report.read
+      parameters:
+      - *id005
+      - *id002
+      - *id003
+      - *id004
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission-alt:
+      - report.read_branch
+  /reports/collections:
+    get:
+      operationId: reportCollections
+      summary: Laporan koleksi (inventaris, terpopuler, tidak pernah dipinjam)
+      tags:
+      - Reports
+      description: Cakupan cabang dibatasi untuk role dengan report.read_branch. format=csv|pdf mengembalikan berkas.
+      security:
+      - cookieAuth: []
+      x-permission: report.read
+      parameters:
+      - *id005
+      - *id002
+      - *id003
+      - *id004
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission-alt:
+      - report.read_branch
+  /reports/procurement:
+    get:
+      operationId: reportProcurement
+      summary: Laporan pengadaan dan realisasi anggaran
+      tags:
+      - Reports
+      description: Cakupan cabang dibatasi untuk role dengan report.read_branch. format=csv|pdf mengembalikan berkas.
+      security:
+      - cookieAuth: []
+      x-permission: report.read
+      parameters:
+      - *id005
+      - *id002
+      - *id003
+      - *id004
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      x-permission-alt:
+      - report.read_branch
+  /audit-logs:
+    get:
+      operationId: listAuditLogs
+      summary: Audit log (append-only)
+      tags:
+      - Admin
+      security:
+      - cookieAuth: []
+      x-permission: audit.read
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: entity_type
+        in: query
+        schema:
+          type: string
+      - name: entity_id
+        in: query
+        schema:
+          type: string
+      - name: actor_user_id
+        in: query
+        schema:
+          type: string
+      - name: action
+        in: query
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+      - name: to
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLog'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /import-jobs:
+    post:
+      operationId: createImportJob
+      summary: Unggah berkas migrasi (dry-run atau commit)
+      tags:
+      - Admin
+      security:
+      - cookieAuth: []
+      x-permission: import.manage
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                job_type:
+                  type: string
+                  enum:
+                  - collections
+                  - members
+                mode:
+                  type: string
+                  enum:
+                  - dry_run
+                  - commit
+      responses:
+        '202':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /import-jobs/{id}:
+    get:
+      operationId: getImportJob
+      summary: Status dan laporan error migrasi
+      tags:
+      - Admin
+      security:
+      - cookieAuth: []
+      x-permission: import.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: Log notifikasi email
+      tags:
+      - Admin
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - name: status
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /notifications/{id}/retry:
+    post:
+      operationId: retryNotification
+      summary: Kirim ulang notifikasi gagal
+      tags:
+      - Admin
+      security:
+      - cookieAuth: []
+      x-permission: settings.manage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Berhasil (tanpa isi)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness probe
+      tags:
+      - Ops
+      security: []
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness probe (cek database)
+      tags:
+      - Ops
+      security: []
+      responses:
+        '200':
+          description: Berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: elms_session
+      description: Sesi server-side, HttpOnly, SameSite=Lax, sliding timeout 30 menit
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: Mencegah transaksi ganda saat permintaan diulang (kunci tersimpan di tabel idempotency_keys selama
+        24 jam). Kunci sama + isi berbeda = IDEMPOTENCY_CONFLICT.
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Wajib untuk request bermutasi yang memakai sesi cookie
+  responses:
+    BadRequest:
+      description: Permintaan tidak valid (VALIDATION_FAILED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Belum login atau sesi berakhir
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Tidak memiliki permission
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Data tidak ditemukan
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Konflik aturan bisnis atau status (lihat kolom code)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: Data valid secara format tetapi melanggar aturan
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Terlalu banyak permintaan (RATE_LIMITED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+        request_id:
+          type: string
+      required:
+      - type
+      - title
+      - status
+      - code
+    PageMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+      - page
+      - page_size
+      - total
+    Branch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        branch_type:
+          type: string
+          enum:
+          - main
+          - branch
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        is_active:
+          type: boolean
+      required:
+      - id
+      - code
+      - name
+      - branch_type
+    BranchInput:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        branch_type:
+          type: string
+          enum:
+          - main
+          - branch
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+      required:
+      - code
+      - name
+      - branch_type
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        user_type:
+          type: string
+          enum:
+          - staff
+          - member
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+        roles:
+          type: array
+          items:
+            type: string
+        branch_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        last_login_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - email
+      - full_name
+      - user_type
+      - status
+    UserInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        password:
+          type: string
+          minLength: 10
+        role_codes:
+          type: array
+          items:
+            type: string
+        branch_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - email
+      - full_name
+      - password
+      - role_codes
+    Session:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        permissions:
+          type: array
+          items:
+            type: string
+        csrf_token:
+          type: string
+        branch_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        idle_timeout_minutes:
+          type: integer
+      required:
+      - user
+      - permissions
+      - csrf_token
+    LoginRequest:
+      type: object
+      properties:
+        identifier:
+          type: string
+          description: Email atau nomor anggota
+        password:
+          type: string
+      required:
+      - identifier
+      - password
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+    MembershipType:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        max_loans:
+          type: integer
+        loan_days:
+          type: integer
+        max_renewals:
+          type: integer
+        fine_per_day:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        max_active_reservations:
+          type: integer
+        is_active:
+          type: boolean
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        member_no:
+          type: string
+        full_name:
+          type: string
+        membership_type:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - active
+          - suspended
+          - inactive
+          - expired
+        id_type:
+          type: string
+          enum:
+          - ktp
+          - student_card
+          - school_card
+        id_number_masked:
+          type: string
+          description: Disamarkan, contoh 3201****0001
+        birth_date:
+          type: string
+          format: date
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+        home_branch_id:
+          type: string
+          format: uuid
+        joined_at:
+          type: string
+          format: date
+        expires_at:
+          type: string
+          format: date
+        is_minor:
+          type: boolean
+        active_loans:
+          type: integer
+        outstanding_fines:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+      required:
+      - id
+      - member_no
+      - full_name
+      - membership_type
+      - status
+    MemberInput:
+      type: object
+      properties:
+        full_name:
+          type: string
+        id_type:
+          type: string
+          enum:
+          - ktp
+          - student_card
+          - school_card
+        id_number:
+          type: string
+        birth_date:
+          type: string
+          format: date
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+        home_branch_id:
+          type: string
+          format: uuid
+        membership_type_code:
+          type: string
+        id_document_file_id:
+          type: string
+      required:
+      - full_name
+      - id_type
+      - id_number
+      - birth_date
+      - home_branch_id
+    GuardianConsentInput:
+      type: object
+      properties:
+        guardian_name:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        document_file_id:
+          type: string
+      required:
+      - guardian_name
+      - relationship
+      - document_file_id
+    MemberVerify:
+      type: object
+      properties:
+        membership_type_code:
+          type: string
+        note:
+          type: string
+      required:
+      - membership_type_code
+    Author:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    Publisher:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    Subject:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        heading:
+          type: string
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        parent_id:
+          type: string
+          format: uuid
+    Classification:
+      type: object
+      properties:
+        code:
+          type: string
+        caption:
+          type: string
+    NameInput:
+      type: object
+      properties:
+        name:
+          type: string
+      required:
+      - name
+    SubjectInput:
+      type: object
+      properties:
+        heading:
+          type: string
+      required:
+      - heading
+    Record:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        subtitle:
+          type: string
+        isbn:
+          type: string
+        edition:
+          type: string
+        publication_year:
+          type: integer
+        publisher:
+          $ref: '#/components/schemas/Publisher'
+        authors:
+          type: array
+          items:
+            $ref: '#/components/schemas/Author'
+        subjects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subject'
+        ddc_code:
+          type: string
+        category:
+          $ref: '#/components/schemas/Category'
+        language:
+          type: string
+        summary:
+          type: string
+        cover_url:
+          type: string
+        availability:
+          type: array
+          items:
+            $ref: '#/components/schemas/BranchAvailability'
+      required:
+      - id
+      - title
+    RecordInput: &id006
+      type: object
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        isbn:
+          type: string
+          description: ISBN-10/13, hanya digit
+        edition:
+          type: string
+        publication_year:
+          type: integer
+        publisher_id:
+          type: string
+          format: uuid
+        author_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        subject_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        ddc_code:
+          type: string
+        category_id:
+          type: string
+          format: uuid
+        language:
+          type: string
+        summary:
+          type: string
+      required:
+      - title
+    BranchAvailability:
+      type: object
+      properties:
+        branch_id:
+          type: string
+          format: uuid
+        branch_name:
+          type: string
+        total_copies:
+          type: integer
+        available_copies:
+          type: integer
+        shelf_locations:
+          type: array
+          items:
+            type: string
+    SearchHit:
+      type: object
+      properties:
+        record:
+          $ref: '#/components/schemas/Record'
+        rank:
+          type: integer
+    Copy:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        barcode:
+          type: string
+        record_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        home_branch_id:
+          type: string
+          format: uuid
+        current_branch_id:
+          type: string
+          format: uuid
+        shelf_location:
+          type: string
+        status:
+          type: string
+          enum:
+          - available
+          - on_loan
+          - reserved
+          - in_transit
+          - damaged
+          - lost
+          - withdrawn
+        price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        acquired_at:
+          type: string
+          format: date
+        version:
+          type: integer
+      required:
+      - id
+      - barcode
+      - record_id
+      - status
+    CopyBatchInput:
+      type: object
+      properties:
+        record_id:
+          type: string
+          format: uuid
+        home_branch_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        shelf_location:
+          type: string
+        price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        acquired_at:
+          type: string
+          format: date
+        goods_receipt_item_id:
+          type: string
+          format: uuid
+      required:
+      - record_id
+      - home_branch_id
+      - quantity
+    CopyPatch:
+      type: object
+      properties:
+        shelf_location:
+          type: string
+        price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        condition_note:
+          type: string
+    CopyStatusChange:
+      type: object
+      properties:
+        to_status:
+          type: string
+          enum:
+          - available
+          - damaged
+          - lost
+        reason:
+          type: string
+      required:
+      - to_status
+    TransferRequest:
+      type: object
+      properties:
+        to_branch_id:
+          type: string
+          format: uuid
+        note:
+          type: string
+      required:
+      - to_branch_id
+    WithdrawRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    CopyHistory:
+      type: object
+      properties:
+        from_status:
+          type: string
+        to_status:
+          type: string
+        changed_at:
+          type: string
+          format: date-time
+        changed_by:
+          type: string
+          format: uuid
+    OpnameStart:
+      type: object
+      properties:
+        branch_id:
+          type: string
+          format: uuid
+        note:
+          type: string
+      required:
+      - branch_id
+    OpnameSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        branch_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - open
+          - closed
+        started_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+        scanned_count:
+          type: integer
+    OpnameScan:
+      type: object
+      properties:
+        barcodes:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 200
+      required:
+      - barcodes
+    OpnameResult:
+      type: object
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        expected:
+          type: integer
+        found:
+          type: integer
+        missing:
+          type: array
+          items:
+            $ref: '#/components/schemas/Copy'
+        unexpected:
+          type: array
+          items:
+            $ref: '#/components/schemas/Copy'
+    BorrowRequest:
+      type: object
+      properties:
+        member:
+          type: string
+          description: member_no (hasil scan kartu)
+        barcodes:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          maxItems: 10
+        event_at:
+          type: string
+          format: date-time
+          description: Hanya untuk input susulan (prosedur offline); menandai transaksi is_backfilled
+        note:
+          type: string
+      required:
+      - member
+      - barcodes
+    LoanItem:
+      type: object
+      properties:
+        detail_id:
+          type: string
+          format: uuid
+        barcode:
+          type: string
+        title:
+          type: string
+        due_date:
+          type: string
+          format: date
+        renewal_count:
+          type: integer
+        status:
+          type: string
+          enum:
+          - active
+          - returned
+          - lost
+        days_overdue:
+          type: integer
+    BorrowResult:
+      type: object
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+        tx_no:
+          type: string
+        member_no:
+          type: string
+        borrowed_at:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoanItem'
+        receipt_url:
+          type: string
+    RenewResult:
+      type: object
+      properties:
+        detail_id:
+          type: string
+          format: uuid
+        old_due_date:
+          type: string
+          format: date
+        new_due_date:
+          type: string
+          format: date
+        renewal_count:
+          type: integer
+    ReturnRequest:
+      type: object
+      properties:
+        barcode:
+          type: string
+        condition:
+          type: string
+          enum:
+          - good
+          - damaged
+          - lost
+        event_at:
+          type: string
+          format: date-time
+        note:
+          type: string
+      required:
+      - barcode
+      - condition
+    ReturnResult:
+      type: object
+      properties:
+        return_no:
+          type: string
+        detail_id:
+          type: string
+          format: uuid
+        days_late:
+          type: integer
+        fine:
+          $ref: '#/components/schemas/Fine'
+        copy_status:
+          type: string
+          enum:
+          - available
+          - in_transit
+          - reserved
+          - damaged
+          - lost
+        in_transit_to_branch_id:
+          type: string
+          format: uuid
+        reservation_notified:
+          type: boolean
+    Loan:
+      type: object
+      properties:
+        detail_id:
+          type: string
+          format: uuid
+        tx_no:
+          type: string
+        member_no:
+          type: string
+        member_name:
+          type: string
+        barcode:
+          type: string
+        title:
+          type: string
+        borrowed_at:
+          type: string
+          format: date-time
+        due_date:
+          type: string
+          format: date
+        status:
+          type: string
+        days_overdue:
+          type: integer
+        branch_id:
+          type: string
+          format: uuid
+    ReservationInput:
+      type: object
+      properties:
+        record_id:
+          type: string
+          format: uuid
+        pickup_branch_id:
+          type: string
+          format: uuid
+      required:
+      - record_id
+      - pickup_branch_id
+    Reservation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        record_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        member_no:
+          type: string
+        pickup_branch_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - queued
+          - ready
+          - fulfilled
+          - expired
+          - cancelled
+        queue_position:
+          type: integer
+        queued_at:
+          type: string
+          format: date-time
+        ready_at:
+          type: string
+          format: date-time
+        hold_expires_at:
+          type: string
+          format: date-time
+    Fine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        member_no:
+          type: string
+        fine_type:
+          type: string
+          enum:
+          - late
+          - lost
+          - damaged
+        days_late:
+          type: integer
+        amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        amount_paid:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        amount_waived:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        status:
+          type: string
+          enum:
+          - unpaid
+          - partial
+          - paid
+          - waived
+        assessed_at:
+          type: string
+          format: date-time
+    PaymentInput:
+      type: object
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+      required:
+      - amount
+    Payment:
+      type: object
+      properties:
+        receipt_no:
+          type: string
+        fine_id:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        paid_at:
+          type: string
+          format: date-time
+        fine_status:
+          type: string
+    WaiverInput:
+      type: object
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+        reason:
+          type: string
+          minLength: 3
+      required:
+      - amount
+      - reason
+    Supplier:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        contact_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+        is_active:
+          type: boolean
+    SupplierInput:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        contact_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+      required:
+      - code
+      - name
+      - email
+    ProcurementItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        author:
+          type: string
+        publisher:
+          type: string
+        isbn:
+          type: string
+        quantity:
+          type: integer
+        est_unit_price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        suggested_by_member_no:
+          type: string
+    ProcurementItemInput:
+      type: object
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        publisher:
+          type: string
+        isbn:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        est_unit_price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        suggested_by_member_no:
+          type: string
+      required:
+      - title
+      - quantity
+      - est_unit_price
+    ProcurementInput:
+      type: object
+      properties:
+        branch_id:
+          type: string
+          format: uuid
+        supplier_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcurementItemInput'
+          minItems: 1
+        note:
+          type: string
+      required:
+      - branch_id
+      - items
+    Approval:
+      type: object
+      properties:
+        step:
+          type: string
+          enum:
+          - branch_manager
+          - library_director
+          - finance_director
+        approver:
+          type: string
+        decision:
+          type: string
+          enum:
+          - approved
+          - rejected
+        reason:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+        revision_no:
+          type: integer
+    ProcurementRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        request_no:
+          type: string
+        branch_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - draft
+          - submitted
+          - branch_approved
+          - director_approved
+          - approved
+          - rejected
+          - ordered
+          - partially_received
+          - received
+          - closed
+          - cancelled
+        total_estimate:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        needs_finance_review:
+          type: boolean
+        revision_no:
+          type: integer
+        next_step:
+          type: string
+        reject_reason:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcurementItem'
+        approvals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+        submitted_at:
+          type: string
+          format: date-time
+    ApprovalDecision:
+      type: object
+      properties:
+        reason:
+          type: string
+    RejectDecision:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 3
+      required:
+      - reason
+    PurchaseOrder:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        po_no:
+          type: string
+        request_no:
+          type: string
+        supplier:
+          $ref: '#/components/schemas/Supplier'
+        status:
+          type: string
+          enum:
+          - issued
+          - emailed
+          - partially_received
+          - received
+          - cancelled
+        total_amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        issued_at:
+          type: string
+          format: date-time
+        emailed_at:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PurchaseOrderItem'
+    PurchaseOrderItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        isbn:
+          type: string
+        quantity:
+          type: integer
+        unit_price:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        qty_received:
+          type: integer
+    ReceiptInput:
+      type: object
+      properties:
+        delivery_note_no:
+          type: string
+        note:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              po_item_id:
+                type: string
+                format: uuid
+              qty_received:
+                type: integer
+                minimum: 0
+              qty_rejected:
+                type: integer
+                minimum: 0
+              discrepancy_note:
+                type: string
+            required:
+            - po_item_id
+            - qty_received
+      required:
+      - items
+    Budget:
+      type: object
+      properties:
+        branch_id:
+          type: string
+          format: uuid
+        fiscal_year:
+          type: integer
+        allocated_amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        committed_amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        remaining_amount:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+    Dashboard:
+      type: object
+      properties:
+        period_from:
+          type: string
+          format: date
+        period_to:
+          type: string
+          format: date
+        loans_total:
+          type: integer
+        returns_total:
+          type: integer
+        active_loans:
+          type: integer
+        overdue_loans:
+          type: integer
+        outstanding_fines:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        top_records:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        branch_activity:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        procurement_by_status:
+          type: object
+          additionalProperties: true
+        new_members:
+          type: integer
+    AuditLog:
+      type: object
+      properties:
+        id:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        actor_user_id:
+          type: string
+          format: uuid
+        actor_ip:
+          type: string
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+        before_data:
+          type: object
+          additionalProperties: true
+        after_data:
+          type: object
+          additionalProperties: true
+        request_id:
+          type: string
+    Setting:
+      type: object
+      properties:
+        key:
+          type: string
+        value: {}
+        description:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    SettingInput:
+      type: object
+      properties:
+        value: {}
+      required:
+      - value
+    Holiday:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        holiday_date:
+          type: string
+          format: date
+        branch_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    HolidayInput:
+      type: object
+      properties:
+        holiday_date:
+          type: string
+          format: date
+        branch_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+      required:
+      - holiday_date
+      - name
+    ImportJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        job_type:
+          type: string
+          enum:
+          - collections
+          - members
+        mode:
+          type: string
+          enum:
+          - dry_run
+          - commit
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+        total_rows:
+          type: integer
+        valid_rows:
+          type: integer
+        error_rows:
+          type: integer
+        error_report:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipient_email:
+          type: string
+          format: email
+        notification_type:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - sent
+          - failed
+          - cancelled
+        attempts:
+          type: integer
+        sent_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        db:
+          type: string
+    ForgotRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    ResetRequest:
+      type: object
+      properties:
+        token:
+          type: string
+        new_password:
+          type: string
+          minLength: 10
+      required:
+      - token
+      - new_password
+    RolePermissions:
+      type: object
+      properties:
+        permission_codes:
+          type: array
+          items:
+            type: string
+      required:
+      - permission_codes
+    UserBranches:
+      type: object
+      properties:
+        branch_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - branch_ids
+    UserRoles:
+      type: object
+      properties:
+        role_codes:
+          type: array
+          items:
+            type: string
+      required:
+      - role_codes
+    UserPatch:
+      type: object
+      properties:
+        full_name:
+          type: string
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+    MembershipTypePatch:
+      type: object
+      properties:
+        max_loans:
+          type: integer
+        loan_days:
+          type: integer
+        max_renewals:
+          type: integer
+        fine_per_day:
+          type: integer
+          format: int64
+          description: Rupiah, tanpa desimal
+        max_active_reservations:
+          type: integer
+        is_active:
+          type: boolean
+    MemberPatch:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        address:
+          type: string
+        home_branch_id:
+          type: string
+          format: uuid
+    SuspendRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    RecordPatch: *id006
