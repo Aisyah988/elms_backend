@@ -3,6 +3,7 @@
 Backend **Enterprise Library Management System** (simulasi proyek end-to-end): mengubah perpustakaan manual dengan kantor cabang menjadi sistem terintegrasi (katalog, inventaris, keanggotaan, sirkulasi, reservasi, denda, pengadaan).
 
 > Proyek belajar dan portofolio. Data dan nama pihak dalam dokumen adalah simulasi.
+> Project pertama
 
 ## Stack
 
