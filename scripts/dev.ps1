@@ -23,10 +23,9 @@ switch ($Task) {
   "seed"         { Run psql $db -v ON_ERROR_STOP=1 -f db/seeds/seed.sql }
   "demo"         { Run psql $db -v ON_ERROR_STOP=1 -f db/seeds/demo_data.sql }
   "db-test"      { Run psql $db -v ON_ERROR_STOP=1 -f db/tests/constraints_test.sql }
-  "sqlc"         { Run sqlc generate }
   "fmt"          { Run gofmt -l -w . }
   "vet"          { Run go vet ./... }
   "test"         { Run go test ./... }
-  "run"          { Run go run ./cmd/api }
-  default        { Write-Host "Task: up down migrate-up migrate-down seed demo db-test sqlc fmt vet test run" }
+  "run"          { Run go run . }
+  default        { Write-Host "Task: up down migrate-up migrate-down seed demo db-test fmt vet test run" }
 }
