@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Aisyah988/elms_backend/app/auth/handlers"
+	Repo "github.com/Aisyah988/elms_backend/app/auth/repositories"
+	"github.com/Aisyah988/elms_backend/app/auth/services"
 	"github.com/Aisyah988/elms_backend/config"
 	"github.com/Aisyah988/elms_backend/middlewares"
 	"github.com/Aisyah988/elms_backend/utils"
@@ -40,5 +43,17 @@ func Setup(cfg config.Config, db *config.Database) *gin.Engine {
 		}
 		response.OK(ctx, "ready", nil)
 	})
+
+	// ---- wiring modul auth: repo -> service -> handler ----
+	authRepo := Repo.InitAuthRepo(db)
+	authService := services.InitAuthService(authRepo, utils.NewArgon2idHasher())
+	authHandler := handlers.InitAuthHandler(authService, cfg.CookieSecure)
+
+	api := r.Group("/api/v1")
+	api.POST("/auth/login", authHandler.Login) // publik
+
+	secured := api.Group("", middlewares.Authenticate(authService))
+	secured.POST("/auth/logout", authHandler.Logout)
+	secured.GET("/auth/me", authHandler.Me)
 	return r
 }
